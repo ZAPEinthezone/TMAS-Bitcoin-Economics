@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>雙傘型交易模擬實驗</title><style>body{font:18px/1.6 system-ui;color:#112e3b;background:#f6f5f0;margin:3% auto;padding:0 4%;max-width:1100px}h1{margin-bottom:0}button,select,input{font:inherit;padding:7px;border:1px solid #aabbbb;border-radius:5px;background:white;color:inherit}button{cursor:pointer;background:#104b50;color:white}label{display:inline-block;margin:6px}table{width:100%;border-collapse:collapse;text-align:right;background:white}td,th{padding:10px;border-bottom:1px solid #d6dfde}td:first-child,th:first-child{text-align:left}th{background:#142f3a;color:white}tr:last-child{background:#d5eee7}section{overflow:auto}strong{color:#00685f}svg{width:100%;max-height:255px}small{color:#46606a}input{width:110px}summary{cursor:pointer}a{color:#00685f}nav{font-size:15px}h2{margin:22px 0 8px}#delta{font-weight:650;color:#00685f}#graph{overflow:auto}svg{min-width:600px}button:hover{background:#00796b}button:focus-visible{outline:3px solid orange}@media(max-width:660px){body{font-size:16px}h1{font-size:24px}table{white-space:nowrap}button{margin:3px}}</style>
+<nav><a href="書面報告與逐頁講稿.html">比特幣經濟學　／　返回研究報告</a></nav><h1>雙傘型交易偵測與誤判成本</h1><p>測試組共 500 個時段，其中 50 個標記為異常。每個時段有 10 筆模擬轉帳。</p>
+<button onclick="preset(100,30)">預設條件</button> <button onclick="preset(25,45)">原始校準條件</button>
+<label>分流總額下限 <select id="amt"></select> BTC</label><label>時間上限 <select id="period"></select> 分鐘</label><br>
+<label>每次誤報 NT$ <input type=number min=0 id="fp" value=500></label><label>每次漏報 NT$ <input type=number min=0 id="fn" value=10000></label>
+<section><table><thead><tr><th>規則</th><th>命中</th><th>誤報</th><th>漏報</th><th>精確率</th><th>召回率</th><th>F1</th><th>成本 NT$</th></tr></thead><tbody id="rows"></tbody></table></section>
+<small>前兩列為固定基準。金額法取最大單筆 ≥ 1 BTC，結構法只看雙傘型。第三列要求結構、分流總額及時間同時符合。單價為教學假設。</small>
+<p id="delta" aria-live="polite"></p><details><summary>依目前單價，從校準組重新選擇門檻</summary><p>只使用前 500 段的 25 組候選結果。下方的測試組不參與選擇。</p><p id="choice"></p><button onclick="preset(...selected)">套用重新校準的條件</button></details>
+<h2>逐案檢視</h2><p><button onclick="pick(541)">541 異常分流</button> <button onclick="pick(525)">525 企業調度</button> <button onclick="pick(data.find(w=>w.kind==='異常循環').id)">循環漏報</button></p><select id="caseNo"></select> <span id="desc"></span><div id="graph"></div><details><summary>查看本時段 10 筆原始交易</summary><table id="raw"></table></details>
+<script>
+const data=DATA_HERE,grid=GRID_HERE;
+let selected=[25,45];
+function pick(id){el('caseNo').value=id;draw()}
+const el=id=>document.getElementById(id),opt=(k,v)=>new Option(v,k);
+for(const a of [25,50,100,150,200])el('amt').add(opt(a,a/100));
+for(const t of [10,20,30,45,60])el('period').add(opt(t,t));
+for(const w of [...data].sort((a,b)=>[541,525].includes(b.id)-[541,525].includes(a.id)))el('caseNo').add(opt(w.id,'時段 '+w.id));
+function preset(a,t){el('amt').value=a;el('period').value=t;draw()}
+function draw(){
+const cost=(fp,fn)=>fp*Math.max(0,+el('fp').value)+fn*Math.max(0,+el('fn').value);
+const best=grid.reduce((a,b)=>cost(b[3],b[4])<cost(a[3],a[4])?b:a);
+selected=best.slice(0,2);
+el('choice').textContent='校準組最低成本 '+cost(best[3],best[4]).toLocaleString()+' 元，條件為 '+best[0]/100+' BTC、'+best[1]+' 分鐘。同成本時依金額、時間由小到大選取。';
+const test=w=>w.amount>=+el('amt').value&&w.minutes<=+el('period').value&&w.path.length>0;
+el('rows').innerHTML=[['金額',w=>w.peak>=100],['結構',w=>w.path.length],['綜合',test]].map(([n,f])=>{let r=data.filter(f),h=r.filter(w=>w.truth).length,b=r.length-h,m=50-h;return '<tr>'+[n,h,b,m,r.length?(100*h/r.length).toFixed(1)+'%':'無警示',2*h+'%',(2*h/(r.length+50)).toFixed(3),(b*Math.max(0,+el('fp').value)+m*Math.max(0,+el('fn').value)).toLocaleString()].map(x=>'<td>'+x+'</td>').join('')+'</tr>'}).join('');
+const errors=f=>cost(data.filter(w=>!w.truth&&f(w)).length,data.filter(w=>w.truth&&!f(w)).length);
+const diff=errors(test)-errors(w=>w.amount>=100&&w.minutes<=30);
+el('delta').textContent='與預設綜合法相比，測試組成本'+(diff===0?'相同。':(diff>0?'增加 ':'減少 ')+Math.abs(diff).toLocaleString()+' 元。');
+const w=data.find(x=>x.id==el('caseNo').value),p=w.path;
+el('desc').textContent=w.kind+'　綜合規則'+(test(w)?'發出警示':'未警示')+(p.length?'　'+w.amount/100+' BTC，歷時 '+w.minutes+' 分鐘':'　無雙傘路徑');
+el('raw').innerHTML='<tr><th>分鐘</th><th>來源</th><th>收款</th><th>BTC</th></tr>'+w.edges.map(([t,a,b,v])=>'<tr><td>'+t+'</td><td>'+a+'</td><td>'+b+'</td><td>'+v/100+'</td></tr>').join('');
+if(!p.length){el('graph').textContent='本時段沒有兩條符合條件的三跳支線，可展開下方交易明細。';return}
+const pts=[[77,114],[350,50],[350,178],[665,50],[665,178],[940,114]],ids=[p[0][1],p[0][2],p[3][2],p[1][2],p[4][2],p[2][2]];
+el('graph').innerHTML='<svg viewBox="0 0 1020 235"><defs><marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#147267"/></marker></defs>'+[[0,1],[1,3],[3,5],[0,2],[2,4],[4,5]].map(([a,b],i)=>{let [x,y]=pts[a],[X,Y]=pts[b],l=Math.hypot(X-x,Y-y);return '<line x1="'+x+'" y1="'+y+'" x2="'+(X-40*(X-x)/l)+'" y2="'+(Y-40*(Y-y)/l)+'" stroke="#147267" stroke-width="3" marker-end="url(#arr)"/><text text-anchor="middle" x="'+((X+x)/2)+'" y="'+((Y+y)/2-12)+'">'+p[i][3]/100+' BTC</text>'}).join('')+pts.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="38" fill="#142f3a"/><text x="'+x+'" y="'+(y+7)+'" text-anchor="middle" fill="white">'+ids[i]+'</text>').join('')+'</svg>'}
+document.querySelectorAll('select,input').forEach(x=>x.oninput=draw);preset(100,30)
+</script></html>
